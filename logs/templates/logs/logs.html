@@ -1,0 +1,250 @@
+{% extends "logs/base.html" %}
+
+{% block title %}Logs — LogWatch{% endblock %}
+{% block page_title %}Logs{% endblock %}
+{% block page_subtitle %}<span>/ {{ logs|length }} entrées affichées</span>{% endblock %}
+
+{% block topbar_actions %}
+    <a href="/export/" class="btn btn-ghost" style="font-size:11px;">↓ Export CSV</a>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .method { display:inline-block; padding:2px 8px; border-radius:3px; font-size:10px; font-weight:500; }
+    .method-GET    { background:rgba(0,212,255,0.1); color:var(--accent); }
+    .method-POST   { background:rgba(0,255,136,0.1); color:var(--green); }
+    .method-PUT    { background:rgba(255,187,0,0.1);  color:var(--yellow); }
+    .method-DELETE { background:rgba(255,59,92,0.1);  color:var(--red); }
+    .method-OTHER  { background:rgba(157,110,255,0.1);color:var(--purple); }
+
+    .url-cell {
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-dim);
+    }
+
+    .filter-panel {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 20px;
+    }
+
+    .filter-row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        align-items: flex-end;
+    }
+
+    .filter-group {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .filter-group label {
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+
+    .status-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        border: 1px solid transparent;
+        background: var(--bg3);
+        color: var(--text-dim);
+        transition: all 0.15s;
+    }
+
+    .status-chip:hover { color: var(--text); border-color: var(--border2); }
+    .status-chip.active-2xx { background:rgba(0,255,136,0.1); color:var(--green);  border-color:rgba(0,255,136,0.3); }
+    .status-chip.active-3xx { background:rgba(0,212,255,0.1); color:var(--accent); border-color:rgba(0,212,255,0.3); }
+    .status-chip.active-4xx { background:rgba(255,187,0,0.1);  color:var(--yellow);border-color:rgba(255,187,0,0.3); }
+    .status-chip.active-5xx { background:rgba(255,59,92,0.1);  color:var(--red);   border-color:rgba(255,59,92,0.3); }
+
+    .active-filter-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-size: 11px;
+        background: rgba(0,212,255,0.1);
+        border: 1px solid rgba(0,212,255,0.2);
+        color: var(--accent);
+        text-decoration: none;
+    }
+
+    .active-filter-tag:hover { background: rgba(0,212,255,0.18); }
+
+    .count-badge {
+        font-size: 10px;
+        padding: 2px 7px;
+        background: var(--bg3);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text-dim);
+    }
+
+    tbody tr:hover td { background: rgba(255,255,255,0.015); cursor: default; }
+
+    .pagination {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border-top: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-dim);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- FILTRES ACTIFS -->
+{% if current_service or current_source or current_status %}
+<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center;">
+    <span style="font-size:11px;color:var(--text-muted);">Filtres actifs :</span>
+    {% if current_source %}
+    <a href="?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_status %}status={{ current_status }}{% endif %}" class="active-filter-tag">Source: {{ current_source }} ✕</a>
+    {% endif %}
+    {% if current_service %}
+    <a href="?{% if current_source %}source={{ current_source }}&{% endif %}{% if current_status %}status={{ current_status }}{% endif %}" class="active-filter-tag">Service ✕</a>
+    {% endif %}
+    {% if current_status %}
+    <a href="?{% if current_source %}source={{ current_source }}&{% endif %}{% if current_service %}service={{ current_service }}{% endif %}" class="active-filter-tag">{{ current_status }}xx ✕</a>
+    {% endif %}
+    <a href="/logs/" style="font-size:11px;color:var(--text-muted);text-decoration:none;margin-left:4px;">✕ Tout effacer</a>
+</div>
+{% endif %}
+
+<!-- PANNEAU DE FILTRES -->
+<div class="filter-panel">
+    <form method="GET" class="filter-row">
+        <div class="filter-group">
+            <label>Service</label>
+            <select name="service" class="filter-select">
+                <option value="">Tous</option>
+                {% for svc in services %}
+                <option value="{{ svc.id }}" {% if current_service == svc.id|stringformat:"s" %}selected{% endif %}>
+                    {{ svc.name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-group">
+            <label>Source</label>
+            <select name="source" class="filter-select">
+                <option value="">Toutes</option>
+                {% for src in sources %}
+                <option value="{{ src }}" {% if current_source == src %}selected{% endif %}>{{ src }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-group">
+            <label>Code HTTP</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <a href="?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_source %}source={{ current_source }}&{% endif %}status=2" class="status-chip {% if current_status == '2' %}active-2xx{% endif %}">2xx</a>
+                <a href="?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_source %}source={{ current_source }}&{% endif %}status=3" class="status-chip {% if current_status == '3' %}active-3xx{% endif %}">3xx</a>
+                <a href="?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_source %}source={{ current_source }}&{% endif %}status=4" class="status-chip {% if current_status == '4' %}active-4xx{% endif %}">4xx</a>
+                <a href="?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_source %}source={{ current_source }}&{% endif %}status=5" class="status-chip {% if current_status == '5' %}active-5xx{% endif %}">5xx</a>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Appliquer</button>
+        <a href="/logs/" class="btn btn-ghost">Réinitialiser</a>
+    </form>
+</div>
+
+<!-- TABLE LOGS -->
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">Entrées de logs</span>
+        <span class="count-badge">{{ logs|length }} affichés sur 200 max</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Timestamp</th>
+                    <th>IP Source</th>
+                    <th>Méthode</th>
+                    <th>URL</th>
+                    <th>Code</th>
+                    <th>Service</th>
+                    <th>Fichier source</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr>
+                    <td class="mono dim" style="font-size:10px;color:var(--text-muted);">{{ forloop.counter }}</td>
+                    <td class="mono" style="font-size:11px;white-space:nowrap;">
+                        <span style="color:var(--text-dim);">{{ log.timestamp|date:"d/m" }}</span>
+                        <span style="color:var(--text);">{{ log.timestamp|date:" H:i:s" }}</span>
+                    </td>
+                    <td class="mono" style="font-size:12px;">{{ log.ip }}</td>
+                    <td>
+                        <span class="method method-{% if log.method == 'GET' or log.method == 'POST' or log.method == 'PUT' or log.method == 'DELETE' %}{{ log.method }}{% else %}OTHER{% endif %}">
+                            {{ log.method }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="url-cell" title="{{ log.url }}">{{ log.url }}</span>
+                    </td>
+                    <td>
+                        <span class="status {% if log.status_code >= 500 %}status-5xx{% elif log.status_code >= 400 %}status-4xx{% elif log.status_code >= 300 %}status-3xx{% else %}status-2xx{% endif %}">
+                            {{ log.status_code }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if log.service %}
+                        <span class="badge badge-blue" style="font-size:10px;">{{ log.service.name }}</span>
+                        {% else %}
+                        <span style="color:var(--text-muted);font-size:11px;">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="dim" style="font-size:11px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ log.source }}">
+                        {{ log.source }}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="8">
+                        <div class="empty">
+                            <div class="icon">🔍</div>
+                            <p>Aucun log ne correspond aux filtres sélectionnés.</p>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if logs %}
+    <div class="pagination">
+        <span>{{ logs|length }} entrée{% if logs|length > 1 %}s{% endif %} affichée{% if logs|length > 1 %}s{% endif %}</span>
+        <a href="/export/?{% if current_service %}service={{ current_service }}&{% endif %}{% if current_source %}source={{ current_source }}{% endif %}" class="btn btn-ghost" style="font-size:11px;">↓ Exporter ces logs</a>
+    </div>
+    {% endif %}
+</div>
+
+{% endblock %}

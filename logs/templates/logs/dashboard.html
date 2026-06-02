@@ -1,0 +1,307 @@
+{% extends "logs/base.html" %}
+
+{% block title %}Dashboard — LogAnalysis{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_subtitle %}<span>/ vue globale</span>{% endblock %}
+
+{% block topbar_actions %}
+    <a href="/export/" class="btn btn-ghost" style="font-size:11px;">↓ Export CSV</a>
+    <a href="/upload/" class="btn btn-primary" style="font-size:11px;">⬆ Import logs</a>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    .chart-container { position: relative; height: 220px; }
+    .bar-chart { display: flex; align-items: flex-end; gap: 6px; height: 180px; padding-top: 10px; }
+    .bar-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .bar { width: 100%; border-radius: 3px 3px 0 0; transition: opacity 0.2s; min-height: 4px; }
+    .bar:hover { opacity: 0.8; }
+    .bar-label { font-size: 9px; color: var(--text-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+    .bar-val { font-size: 10px; color: var(--text-dim); }
+
+    .ip-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .ip-row:last-child { border-bottom: none; }
+    .ip-bar-wrap { flex: 1; height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+    .ip-bar { height: 100%; background: var(--accent); border-radius: 2px; }
+    .ip-addr { width: 130px; font-size: 11px; color: var(--text-dim); flex-shrink: 0; }
+    .ip-count { width: 40px; text-align: right; font-size: 11px; color: var(--text); flex-shrink: 0; }
+
+    .log-row-mini td { padding: 8px 14px; font-size: 11px; }
+    .method { display: inline-block; padding: 1px 7px; border-radius: 3px; font-size: 10px; font-weight: 500; }
+    .method-GET  { background: rgba(0,212,255,0.1); color: var(--accent); }
+    .method-POST { background: rgba(0,255,136,0.1); color: var(--green); }
+    .method-PUT  { background: rgba(255,187,0,0.1); color: var(--yellow); }
+    .method-DELETE { background: rgba(255,59,92,0.1); color: var(--red); }
+    .method-OTHER{ background: rgba(157,110,255,0.1); color: var(--purple); }
+
+    .donut-wrap { position: relative; display: flex; align-items: center; justify-content: center; height: 200px; }
+    .donut-center { position: absolute; text-align: center; }
+    .donut-center .num { font-family: var(--sans); font-size: 28px; font-weight: 800; color: var(--text); }
+    .donut-center .lbl { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 20px 16px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-dim); }
+    .legend-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+
+    .filters { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; margin-bottom: 20px; }
+    .filter-form { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .filter-group { display: flex; flex-direction: column; gap: 4px; }
+    .filter-group label { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--text-muted); }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- FILTRES -->
+<div class="filters">
+    <form method="GET" class="filter-form">
+        <div class="filter-group">
+            <label>Source</label>
+            <select name="source" class="filter-select">
+                <option value="">Toutes les sources</option>
+                {% for src in sources %}
+                <option value="{{ src }}" {% if current_source == src %}selected{% endif %}>{{ src }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-group">
+            <label>Service</label>
+            <select name="service" class="filter-select">
+                <option value="">Tous les services</option>
+                {% for svc in services %}
+                <option value="{{ svc.id }}" {% if current_service == svc.id|stringformat:"s" %}selected{% endif %}>
+                    {{ svc.name }} — {{ svc.server.name }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary">Filtrer</button>
+        {% if current_source or current_service %}
+        <a href="/" class="btn btn-ghost">✕ Réinitialiser</a>
+        {% endif %}
+    </form>
+</div>
+
+<!-- STATS RAPIDES -->
+<div class="stats-grid stats-grid-4" style="margin-bottom:24px;">
+    <div class="stat-card blue">
+        <div class="stat-label">Total entrées</div>
+        <div class="stat-value" id="stat-total">—</div>
+        <div class="stat-sub">dans les logs filtrés</div>
+    </div>
+    <div class="stat-card green">
+        <div class="stat-label">Codes 2xx</div>
+        <div class="stat-value" id="stat-2xx">—</div>
+        <div class="stat-sub">requêtes OK</div>
+    </div>
+    <div class="stat-card red">
+        <div class="stat-label">Codes 4xx/5xx</div>
+        <div class="stat-value" id="stat-err">—</div>
+        <div class="stat-sub">erreurs</div>
+    </div>
+    <div class="stat-card purple">
+        <div class="stat-label">IPs uniques</div>
+        <div class="stat-value" id="stat-ips">—</div>
+        <div class="stat-sub">sources distinctes</div>
+    </div>
+</div>
+
+<!-- GRAPHIQUES -->
+<div class="grid-2" style="margin-bottom:24px;">
+    <!-- Codes HTTP -->
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Codes HTTP</span>
+            <span class="badge badge-blue">Distribution</span>
+        </div>
+        <div class="donut-wrap">
+            <canvas id="donutChart" width="180" height="180"></canvas>
+            <div class="donut-center">
+                <div class="num" id="donut-total">0</div>
+                <div class="lbl">requêtes</div>
+            </div>
+        </div>
+        <div class="legend" id="donut-legend"></div>
+    </div>
+
+    <!-- Top IPs -->
+    <div class="card">
+        <div class="card-header">
+            <span class="card-title">Top IPs</span>
+            <span class="badge badge-purple">Requêtes</span>
+        </div>
+        <div class="card-body" id="ip-list" style="padding: 12px 20px;"></div>
+    </div>
+</div>
+
+<!-- Top URLs -->
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header">
+        <span class="card-title">Pages les plus visitées</span>
+        <span class="badge badge-green">Top 10</span>
+    </div>
+    <div class="card-body" style="padding: 16px 20px 20px;">
+        <div class="bar-chart" id="url-chart"></div>
+    </div>
+</div>
+
+<!-- DERNIERS LOGS -->
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">Derniers événements</span>
+        <div style="display:flex;gap:8px;align-items:center;">
+            <span class="badge badge-green"><span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 2s infinite;"></span> Live</span>
+            <a href="/logs/" class="btn btn-ghost" style="font-size:11px;padding:4px 10px;">Voir tout →</a>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Heure</th>
+                    <th>IP</th>
+                    <th>Méthode</th>
+                    <th>URL</th>
+                    <th>Code</th>
+                    <th>Service</th>
+                    <th>Source</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for log in logs %}
+                <tr class="log-row-mini">
+                    <td class="mono dim">{{ log.timestamp|date:"H:i:s" }}</td>
+                    <td class="mono">{{ log.ip }}</td>
+                    <td>
+                        <span class="method method-{% if log.method in 'GET POST PUT DELETE' %}{{ log.method }}{% else %}OTHER{% endif %}">
+                            {{ log.method }}
+                        </span>
+                    </td>
+                    <td class="mono dim" style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ log.url }}">{{ log.url }}</td>
+                    <td>
+                        <span class="status {% if log.status_code >= 200 and log.status_code < 300 %}status-2xx{% elif log.status_code >= 300 and log.status_code < 400 %}status-3xx{% elif log.status_code >= 400 and log.status_code < 500 %}status-4xx{% else %}status-5xx{% endif %}">
+                            {{ log.status_code }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if log.service %}
+                        <span class="badge badge-blue" style="font-size:10px;">{{ log.service.name }}</span>
+                        {% else %}
+                        <span class="dim">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="dim" style="font-size:11px;">{{ log.source }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="empty"><div class="icon">📋</div><p>Aucun log disponible. <a href="/upload/" style="color:var(--accent);">Importez des logs</a></p></td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const statusData = {{ status_json|safe }};
+const topIps     = {{ top_ips_json|safe }};
+const topPages   = {{ top_pages_json|safe }};
+
+// ── Stats
+let total=0, ok=0, err=0;
+const ipSet = new Set(topIps.map(x=>x.ip));
+statusData.forEach(s => {
+    total += s.total;
+    if (s.status_code >= 200 && s.status_code < 300) ok += s.total;
+    if (s.status_code >= 400) err += s.total;
+});
+document.getElementById('stat-total').textContent = total.toLocaleString();
+document.getElementById('stat-2xx').textContent   = ok.toLocaleString();
+document.getElementById('stat-err').textContent   = err.toLocaleString();
+document.getElementById('stat-ips').textContent   = topIps.length;
+
+// ── Donut Chart
+(function() {
+    const canvas = document.getElementById('donutChart');
+    const ctx = canvas.getContext('2d');
+    const colors = {
+        '2xx': '#00ff88', '3xx': '#00d4ff', '4xx': '#ffbb00', '5xx': '#ff3b5c', other: '#9d6eff'
+    };
+
+    const groups = {};
+    statusData.forEach(s => {
+        const g = s.status_code >= 500 ? '5xx' : s.status_code >= 400 ? '4xx' : s.status_code >= 300 ? '3xx' : s.status_code >= 200 ? '2xx' : 'other';
+        groups[g] = (groups[g] || 0) + s.total;
+    });
+
+    const entries = Object.entries(groups);
+    const grandTotal = entries.reduce((a, [,v]) => a+v, 0);
+    document.getElementById('donut-total').textContent = grandTotal.toLocaleString();
+
+    const cx = 90, cy = 90, r = 75, hole = 48;
+    let angle = -Math.PI / 2;
+
+    ctx.clearRect(0, 0, 180, 180);
+
+    if (entries.length === 0) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI*2);
+        ctx.arc(cx, cy, hole, Math.PI*2, 0, true);
+        ctx.fillStyle = '#1e2530';
+        ctx.fill();
+    } else {
+        entries.forEach(([key, val]) => {
+            const slice = (val / grandTotal) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.arc(cx, cy, r, angle, angle + slice);
+            ctx.closePath();
+            ctx.fillStyle = colors[key] || '#5a6a80';
+            ctx.fill();
+            angle += slice;
+        });
+        ctx.beginPath();
+        ctx.arc(cx, cy, hole, 0, Math.PI*2);
+        ctx.fillStyle = '#0f1217';
+        ctx.fill();
+    }
+
+    // Legend
+    const legend = document.getElementById('donut-legend');
+    entries.forEach(([key, val]) => {
+        const pct = grandTotal ? Math.round(val/grandTotal*100) : 0;
+        legend.innerHTML += `<div class="legend-item"><div class="legend-dot" style="background:${colors[key]||'#5a6a80'}"></div>${key}: ${val} (${pct}%)</div>`;
+    });
+})();
+
+// ── Top IPs
+(function() {
+    const wrap = document.getElementById('ip-list');
+    const max = topIps[0]?.total || 1;
+    wrap.innerHTML = topIps.map(ip =>
+        `<div class="ip-row">
+            <div class="ip-addr">${ip.ip}</div>
+            <div class="ip-bar-wrap"><div class="ip-bar" style="width:${Math.round(ip.total/max*100)}%"></div></div>
+            <div class="ip-count">${ip.total}</div>
+        </div>`
+    ).join('') || '<div class="empty" style="padding:24px;"><p>Aucune donnée</p></div>';
+})();
+
+// ── Top URLs bar chart
+(function() {
+    const chart = document.getElementById('url-chart');
+    const max = topPages[0]?.total || 1;
+    const accent = '#00d4ff';
+    chart.innerHTML = topPages.slice(0,10).map(p => {
+        const label = p.url.length > 18 ? p.url.slice(0,16)+'…' : p.url;
+        const h = Math.max(8, Math.round(p.total / max * 160));
+        return `<div class="bar-item" title="${p.url}: ${p.total}">
+            <span class="bar-val">${p.total}</span>
+            <div class="bar" style="height:${h}px;background:${accent};opacity:0.7;"></div>
+            <span class="bar-label">${label}</span>
+        </div>`;
+    }).join('') || '<div style="color:var(--text-muted);font-size:12px;padding:20px;">Aucune URL à afficher</div>';
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,235 @@
+{% extends "logs/base.html" %}
+
+{% block title %}Serveurs — LogWatch{% endblock %}
+{% block page_title %}Serveurs{% endblock %}
+{% block page_subtitle %}<span>/ {{ servers|length }} serveur{{ servers|length|pluralize }}</span>{% endblock %}
+
+{% block extra_css %}
+<style>
+    .server-card {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+        transition: border-color 0.2s;
+        margin-bottom: 16px;
+    }
+
+    .server-card:hover { border-color: var(--border2); }
+
+    .server-header {
+        padding: 20px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg3);
+    }
+
+    .server-id {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .server-icon {
+        width: 42px; height: 42px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, rgba(0,212,255,0.15), rgba(157,110,255,0.15));
+        border: 1px solid var(--border2);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 20px;
+    }
+
+    .server-name {
+        font-family: var(--sans);
+        font-size: 17px;
+        font-weight: 700;
+        color: var(--text);
+    }
+
+    .server-ip {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--accent);
+        margin-top: 2px;
+    }
+
+    .server-stats {
+        display: flex;
+        gap: 20px;
+    }
+
+    .server-stat {
+        text-align: center;
+    }
+
+    .server-stat-num {
+        font-family: var(--sans);
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--text);
+        display: block;
+    }
+
+    .server-stat-label {
+        font-size: 10px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+
+    .server-body {
+        padding: 20px 24px;
+    }
+
+    .server-meta-row {
+        display: flex;
+        gap: 24px;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+    }
+
+    .smeta {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .smeta-label {
+        font-size: 9px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+
+    .smeta-value {
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--text);
+    }
+
+    .services-inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .service-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        text-decoration: none;
+        transition: all 0.15s;
+    }
+
+    .service-chip:hover { border-color: var(--border2); background: var(--bg3); }
+
+    .chip-dot {
+        width: 6px; height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    .chip-name {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--text);
+    }
+
+    .chip-port {
+        font-size: 10px;
+        color: var(--text-muted);
+    }
+
+    .chip-logs {
+        font-size: 10px;
+        padding: 1px 6px;
+        border-radius: 3px;
+        background: rgba(0,212,255,0.1);
+        color: var(--accent);
+    }
+
+    .no-services {
+        font-size: 12px;
+        color: var(--text-muted);
+        font-style: italic;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+
+{% for server in servers %}
+<div class="server-card">
+    <div class="server-header">
+        <div class="server-id">
+            <div class="server-icon">🖥</div>
+            <div>
+                <div class="server-name">{{ server.name }}</div>
+                <div class="server-ip">{{ server.ip }}</div>
+            </div>
+        </div>
+        <div class="server-stats">
+            <div class="server-stat">
+                <span class="server-stat-num">{{ server.service_count }}</span>
+                <span class="server-stat-label">Service{{ server.service_count|pluralize }}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="server-body">
+        <div class="server-meta-row">
+            <div class="smeta">
+                <span class="smeta-label">Système</span>
+                <span class="smeta-value">{{ server.os }}</span>
+            </div>
+            <div class="smeta">
+                <span class="smeta-label">Ajouté le</span>
+                <span class="smeta-value">{{ server.created_at|date:"d/m/Y" }}</span>
+            </div>
+            {% if server.description %}
+            <div class="smeta">
+                <span class="smeta-label">Description</span>
+                <span class="smeta-value" style="font-family:var(--sans);font-size:13px;color:var(--text-dim);">{{ server.description }}</span>
+            </div>
+            {% endif %}
+        </div>
+
+        <div style="margin-bottom:10px;">
+            <span style="font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--text-muted);">Services hébergés</span>
+        </div>
+
+        {% if server.services.all %}
+        <div class="services-inline">
+            {% for svc in server.services.all %}
+            <a href="/logs/?service={{ svc.id }}" class="service-chip">
+                <div class="chip-dot" style="
+                    background: {% if svc.status == 'running' %}var(--green){% elif svc.status == 'error' %}var(--red){% else %}var(--text-muted){% endif %};
+                    {% if svc.status == 'running' %}box-shadow: 0 0 5px var(--green);animation:pulse 2s infinite;{% endif %}
+                "></div>
+                <span class="chip-name">{{ svc.name }}</span>
+                {% if svc.port %}<span class="chip-port">:{{ svc.port }}</span>{% endif %}
+                {% if svc.logs.count %}<span class="chip-logs">{{ svc.logs.count }} logs</span>{% endif %}
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="no-services">Aucun service enregistré sur ce serveur.</div>
+        {% endif %}
+    </div>
+</div>
+{% empty %}
+<div class="card">
+    <div class="empty">
+        <div class="icon">🖥</div>
+        <p>Aucun serveur configuré. Ajoutez-en via l'<a href="/admin/logs/server/add/" style="color:var(--accent);">interface admin</a>.</p>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}

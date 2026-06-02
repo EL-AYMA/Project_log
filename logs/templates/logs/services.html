@@ -1,0 +1,312 @@
+{% extends "logs/base.html" %}
+
+{% block title %}Services — LogWatch{% endblock %}
+{% block page_title %}Services{% endblock %}
+{% block page_subtitle %}<span>/ {{ services|length }} service{{ services|length|pluralize }}</span>{% endblock %}
+
+{% block extra_css %}
+<style>
+    .services-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 16px;
+        margin-bottom: 24px;
+    }
+
+    .service-card {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 20px;
+        position: relative;
+        overflow: hidden;
+        transition: border-color 0.2s, transform 0.2s;
+    }
+
+    .service-card:hover {
+        border-color: var(--border2);
+        transform: translateY(-2px);
+    }
+
+    .service-card::after {
+        content: '';
+        position: absolute;
+        bottom: 0; left: 0; right: 0;
+        height: 2px;
+    }
+
+    .service-card.running::after  { background: var(--green); }
+    .service-card.stopped::after  { background: var(--text-muted); }
+    .service-card.error::after    { background: var(--red); }
+
+    .service-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        margin-bottom: 14px;
+    }
+
+    .service-name {
+        font-family: var(--sans);
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+    }
+
+    .service-server {
+        font-size: 11px;
+        color: var(--text-dim);
+        margin-top: 3px;
+        font-family: var(--mono);
+    }
+
+    .service-status {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 500;
+        padding: 4px 10px;
+        border-radius: 20px;
+    }
+
+    .service-status.running {
+        background: rgba(0,255,136,0.1);
+        color: var(--green);
+        border: 1px solid rgba(0,255,136,0.2);
+    }
+
+    .service-status.stopped {
+        background: rgba(90,106,128,0.2);
+        color: var(--text-dim);
+        border: 1px solid var(--border);
+    }
+
+    .service-status.error {
+        background: rgba(255,59,92,0.1);
+        color: var(--red);
+        border: 1px solid rgba(255,59,92,0.2);
+    }
+
+    .service-status-dot {
+        width: 6px; height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    .running .service-status-dot  { background: var(--green);    box-shadow: 0 0 6px var(--green);  animation: pulse 2s infinite; }
+    .stopped .service-status-dot  { background: var(--text-muted); }
+    .error   .service-status-dot  { background: var(--red);       box-shadow: 0 0 6px var(--red); }
+
+    .service-meta {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+    }
+
+    .meta-item {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+
+    .meta-label {
+        font-size: 9px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+
+    .meta-value {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text);
+        font-family: var(--mono);
+    }
+
+    .log-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 12px;
+        font-size: 11px;
+        color: var(--accent);
+        text-decoration: none;
+        transition: opacity 0.15s;
+    }
+
+    .log-link:hover { opacity: 0.7; }
+
+    /* Summary bar */
+    .summary-bar {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 24px;
+    }
+
+    .summary-item {
+        flex: 1;
+        padding: 16px;
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        text-align: center;
+    }
+
+    .summary-num {
+        font-family: var(--sans);
+        font-size: 24px;
+        font-weight: 800;
+        margin-bottom: 4px;
+    }
+
+    .summary-label {
+        font-size: 10px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- SUMMARY -->
+<div class="summary-bar">
+    <div class="summary-item">
+        <div class="summary-num" style="color:var(--text);">{{ services|length }}</div>
+        <div class="summary-label">Total services</div>
+    </div>
+    <div class="summary-item">
+        <div class="summary-num" style="color:var(--green);" id="running-count">—</div>
+        <div class="summary-label">En ligne</div>
+    </div>
+    <div class="summary-item">
+        <div class="summary-num" style="color:var(--text-muted);" id="stopped-count">—</div>
+        <div class="summary-label">Arrêtés</div>
+    </div>
+    <div class="summary-item">
+        <div class="summary-num" style="color:var(--red);" id="error-count">—</div>
+        <div class="summary-label">Erreur</div>
+    </div>
+</div>
+
+<!-- GRILLE SERVICES -->
+<div class="services-grid">
+    {% for svc in services %}
+    <div class="service-card {{ svc.status }}">
+        <div class="service-header">
+            <div>
+                <div class="service-name">{{ svc.name }}</div>
+                <div class="service-server">🖥 {{ svc.server.name }} — {{ svc.server.ip }}</div>
+            </div>
+            <div class="service-status {{ svc.status }}">
+                <div class="service-status-dot"></div>
+                {{ svc.get_status_display }}
+            </div>
+        </div>
+
+        <div class="service-meta">
+            <div class="meta-item">
+                <span class="meta-label">Port</span>
+                <span class="meta-value">{% if svc.port %}:{{ svc.port }}{% else %}—{% endif %}</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-label">Logs</span>
+                <span class="meta-value">{{ svc.log_count }}</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-label">Serveur OS</span>
+                <span class="meta-value">{{ svc.server.os }}</span>
+            </div>
+            <div class="meta-item">
+                <span class="meta-label">Ajouté le</span>
+                <span class="meta-value" style="font-size:11px;">{{ svc.created_at|date:"d/m/Y" }}</span>
+            </div>
+        </div>
+
+        {% if svc.log_count %}
+        <a href="/logs/?service={{ svc.id }}" class="log-link">
+            📋 Voir les {{ svc.log_count }} log{{ svc.log_count|pluralize }} →
+        </a>
+        {% endif %}
+    </div>
+    {% empty %}
+    <div class="card" style="grid-column:1/-1;">
+        <div class="empty">
+            <div class="icon">⚙</div>
+            <p>Aucun service configuré. Ajoutez des services via l'<a href="/admin/logs/service/add/" style="color:var(--accent);">interface admin</a>.</p>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- TABLE SYNTHÈSE -->
+{% if services %}
+<div class="card">
+    <div class="card-header">
+        <span class="card-title">Vue tableau</span>
+        <span class="badge badge-blue">Synthèse</span>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th>Serveur</th>
+                    <th>Port</th>
+                    <th>Statut</th>
+                    <th>Logs</th>
+                    <th>Depuis</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for svc in services %}
+                <tr>
+                    <td style="font-weight:500;">{{ svc.name }}</td>
+                    <td class="mono dim">{{ svc.server.name }}</td>
+                    <td class="mono">{% if svc.port %}{{ svc.port }}{% else %}<span style="color:var(--text-muted);">—</span>{% endif %}</td>
+                    <td>
+                        <div class="service-status {{ svc.status }}" style="display:inline-flex;width:auto;">
+                            <div class="service-status-dot"></div>
+                            {{ svc.get_status_display }}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge {% if svc.log_count > 0 %}badge-blue{% else %}badge-blue{% endif %}">{{ svc.log_count }}</span>
+                    </td>
+                    <td class="dim" style="font-size:11px;">{{ svc.created_at|date:"d/m/Y" }}</td>
+                    <td>
+                        {% if svc.log_count %}
+                        <a href="/logs/?service={{ svc.id }}" class="btn btn-ghost" style="font-size:10px;padding:4px 10px;">Logs →</a>
+                        {% endif %}
+                        <a href="/admin/logs/service/{{ svc.id }}/change/" class="btn btn-ghost" style="font-size:10px;padding:4px 10px;">Modifier</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const cards = document.querySelectorAll('.service-card');
+let r=0, s=0, e=0;
+cards.forEach(c => {
+    if (c.classList.contains('running')) r++;
+    else if (c.classList.contains('stopped')) s++;
+    else if (c.classList.contains('error')) e++;
+});
+document.getElementById('running-count').textContent = r;
+document.getElementById('stopped-count').textContent = s;
+document.getElementById('error-count').textContent = e;
+</script>
+{% endblock %}

@@ -1,0 +1,388 @@
+{% extends "logs/base.html" %}
+
+{% block title %}Utilisateurs — LogWatch{% endblock %}
+{% block page_title %}Utilisateurs{% endblock %}
+{% block page_subtitle %}<span>/ admin uniquement</span>{% endblock %}
+
+{% block extra_css %}
+<style>
+    .users-layout {
+        display: grid;
+        grid-template-columns: 340px 1fr;
+        gap: 20px;
+    }
+
+    .user-card {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 18px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        cursor: pointer;
+        transition: all 0.15s;
+        position: relative;
+        overflow: hidden;
+    }
+
+    .user-card:hover { border-color: var(--border2); }
+    .user-card.selected {
+        border-color: var(--accent);
+        background: rgba(0,212,255,0.04);
+    }
+
+    .user-card::before {
+        content: '';
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 3px;
+        background: transparent;
+        transition: background 0.15s;
+    }
+
+    .user-card.selected::before { background: var(--accent); }
+
+    .user-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .avatar {
+        width: 42px; height: 42px;
+        border-radius: 8px;
+        display: flex; align-items: center; justify-content: center;
+        font-family: var(--sans);
+        font-weight: 800;
+        font-size: 16px;
+        color: white;
+        flex-shrink: 0;
+    }
+
+    .user-info-block { flex: 1; min-width: 0; }
+
+    .uname {
+        font-weight: 600;
+        font-size: 13px;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .uemail {
+        font-size: 11px;
+        color: var(--text-dim);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-family: var(--mono);
+    }
+
+    .ucount {
+        font-size: 11px;
+        color: var(--text-muted);
+        text-align: right;
+        flex-shrink: 0;
+    }
+
+    .ucount strong {
+        display: block;
+        font-family: var(--sans);
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+    }
+
+    /* Activity feed */
+    .activity-feed {
+        display: flex;
+        flex-direction: column;
+        gap: 0;
+    }
+
+    .activity-item {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--border);
+        position: relative;
+    }
+
+    .activity-item:last-child { border-bottom: none; }
+
+    .activity-time {
+        font-family: var(--mono);
+        font-size: 10px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        width: 80px;
+        flex-shrink: 0;
+        padding-top: 2px;
+    }
+
+    .activity-icon {
+        width: 28px; height: 28px;
+        border-radius: 6px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 12px;
+        flex-shrink: 0;
+        background: var(--bg3);
+        border: 1px solid var(--border);
+    }
+
+    .activity-content { flex: 1; }
+
+    .activity-user {
+        font-weight: 500;
+        font-size: 12px;
+        color: var(--text);
+    }
+
+    .activity-action {
+        font-size: 11px;
+        color: var(--text-dim);
+        margin-top: 2px;
+    }
+
+    .activity-ip {
+        font-family: var(--mono);
+        font-size: 10px;
+        color: var(--text-muted);
+        margin-top: 3px;
+    }
+
+    .stats-row {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .mini-stat {
+        flex: 1;
+        padding: 14px;
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        text-align: center;
+    }
+
+    .mini-stat .n {
+        font-family: var(--sans);
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--text);
+    }
+
+    .mini-stat .l {
+        font-size: 10px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-top: 3px;
+    }
+
+    .admin-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 10px;
+        background: rgba(157,110,255,0.1);
+        color: var(--purple);
+        border: 1px solid rgba(157,110,255,0.2);
+    }
+
+    .active-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 10px;
+        background: rgba(0,255,136,0.1);
+        color: var(--green);
+        border: 1px solid rgba(0,255,136,0.2);
+    }
+
+    .inactive-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 4px;
+        font-size: 10px;
+        background: rgba(90,106,128,0.2);
+        color: var(--text-dim);
+        border: 1px solid var(--border);
+    }
+
+    @media (max-width: 900px) {
+        .users-layout { grid-template-columns: 1fr; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- STATS GLOBALES -->
+<div class="stats-row">
+    <div class="mini-stat">
+        <div class="n">{{ users|length }}</div>
+        <div class="l">Utilisateurs</div>
+    </div>
+    <div class="mini-stat">
+        <div class="n" id="admin-count">—</div>
+        <div class="l">Admins</div>
+    </div>
+    <div class="mini-stat">
+        <div class="n">{{ activities|length }}</div>
+        <div class="l">Événements récents</div>
+    </div>
+    <div class="mini-stat">
+        <div class="n" id="total-actions">—</div>
+        <div class="l">Total actions</div>
+    </div>
+</div>
+
+<div class="users-layout">
+    <!-- LISTE UTILISATEURS -->
+    <div>
+        <div class="card" style="overflow:visible;">
+            <div class="card-header">
+                <span class="card-title">Comptes</span>
+                <a href="/admin/auth/user/add/" class="btn btn-primary" style="font-size:11px;padding:5px 12px;">+ Ajouter</a>
+            </div>
+            <div style="padding:12px;">
+                <div class="user-list">
+                    {% for u in users %}
+                    <div class="user-card {% if forloop.first %}selected{% endif %}" data-uid="{{ u.id }}">
+                        <div class="avatar" style="background: linear-gradient(135deg,
+                            {% cycle '#0099bb,#006680' '#7c4dff,#4a2de8' '#00c060,#008040' '#e65c00,#b34500' '#9c27b0,#6a1b9a' %});">
+                            {{ u.username|first|upper }}
+                        </div>
+                        <div class="user-info-block">
+                            <div class="uname">{{ u.username }}</div>
+                            <div class="uemail">{{ u.email|default:"—" }}</div>
+                            <div style="margin-top:5px;display:flex;gap:5px;">
+                                {% if u.is_staff %}<span class="admin-badge">★ Admin</span>{% endif %}
+                                {% if u.is_active %}<span class="active-badge">Actif</span>{% else %}<span class="inactive-badge">Inactif</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="ucount">
+                            <strong>{{ u.activity_count }}</strong>
+                            actions
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="empty"><p>Aucun utilisateur.</p></div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ACTIVITÉ RÉCENTE -->
+    <div>
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">Journal d'activité</span>
+                <span class="badge badge-blue">50 derniers événements</span>
+            </div>
+            <div style="padding: 12px 20px; max-height: 600px; overflow-y: auto;">
+                <div class="activity-feed">
+                    {% for act in activities %}
+                    <div class="activity-item">
+                        <div class="activity-time">
+                            {{ act.timestamp|date:"d/m" }}<br>{{ act.timestamp|date:"H:i" }}
+                        </div>
+                        <div class="activity-icon">
+                            {% if "Connexion" in act.action %}🔐
+                            {% elif "Déconnexion" in act.action %}🚪
+                            {% elif "Import" in act.action %}📥
+                            {% else %}⚡{% endif %}
+                        </div>
+                        <div class="activity-content">
+                            <div class="activity-user">{{ act.user.username }}</div>
+                            <div class="activity-action">{{ act.action }}</div>
+                            {% if act.ip %}
+                            <div class="activity-ip">{{ act.ip }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="empty" style="padding:32px;"><p>Aucune activité enregistrée.</p></div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <!-- TABLE UTILISATEURS -->
+        <div class="card" style="margin-top:16px;">
+            <div class="card-header">
+                <span class="card-title">Détail des comptes</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Utilisateur</th>
+                            <th>Email</th>
+                            <th>Rôle</th>
+                            <th>Statut</th>
+                            <th>Inscription</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for u in users %}
+                        <tr>
+                            <td style="font-weight:500;">{{ u.username }}</td>
+                            <td class="mono dim" style="font-size:11px;">{{ u.email|default:"—" }}</td>
+                            <td>
+                                {% if u.is_superuser %}
+                                <span class="admin-badge">★ Superuser</span>
+                                {% elif u.is_staff %}
+                                <span class="admin-badge">Admin</span>
+                                {% else %}
+                                <span style="font-size:11px;color:var(--text-dim);">Opérateur</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if u.is_active %}
+                                <span class="active-badge">Actif</span>
+                                {% else %}
+                                <span class="inactive-badge">Inactif</span>
+                                {% endif %}
+                            </td>
+                            <td class="dim" style="font-size:11px;">{{ u.date_joined|date:"d/m/Y" }}</td>
+                            <td>
+                                <a href="/admin/auth/user/{{ u.id }}/change/" class="btn btn-ghost" style="font-size:10px;padding:4px 10px;">Modifier</a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Count stats
+const rows = document.querySelectorAll('.user-card');
+let admins = 0, total = 0;
+document.querySelectorAll('.admin-badge').forEach(() => admins++);
+document.getElementById('admin-count').textContent = admins;
+
+let totalAct = 0;
+document.querySelectorAll('.ucount strong').forEach(el => totalAct += parseInt(el.textContent)||0);
+document.getElementById('total-actions').textContent = totalAct;
+</script>
+{% endblock %}
